@@ -16,14 +16,25 @@ func main() {
 	ch2 := make(chan int, 5)
 	ch3 := make(chan int, 5)
 	
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithTimeout(
+		context.Background(),
+		3 * time.Second,
+	)
 	defer cancel()
 	
 	wg.Add(3)
 	
-	go temperature(ctx, ch1, &wg)
-	go humidity(ctx, ch2, &wg)
-	go airPressure(ctx, ch3, &wg)
+	go sensor(ctx, "Temperature", []int{
+		30, 22, 45, 34, 23, 27, 25, 33, 34, 40,
+	}, 500 * time.Millisecond, ch1, &wg)
+
+	go sensor(ctx, "Humidity", []int{
+		70, 65, 90, 25, 57, 68, 77, 88, 93, 40,
+	}, 1 * time.Second, ch2, &wg)
+
+	go sensor(ctx, "Air Pressure", []int{
+		654, 983, 389, 892, 263, 596, 473, 672, 893, 783,
+	}, 750 * time.Millisecond, ch3, &wg)
 	
 	done := make(chan struct{})
 	
@@ -32,7 +43,7 @@ func main() {
 		close(done)
 	}()
 	
-	for ch1 != nil || ch2 != nil || ch3 != nil || done != nil {
+	for ch1 != nil || ch2 != nil || ch3 != nil {
 		select {
 		case temperature, ok := <-ch1:
 			if !ok {
@@ -61,47 +72,33 @@ func main() {
 	}
 }
 
-func temperature(ctx context.Context, ch chan<- int, wg *sync.WaitGroup) {
+func sensor(
+	ctx context.Context,
+	name string,
+	datas []int,
+	interval time.Duration,
+	ch chan<- int,
+	wg *sync.WaitGroup,
+) {
 	defer wg.Done()
 	defer close(ch)
 
-	datas := []int{30, 22, 45, 34, 23, 27, 25, 33, 34, 40}
 	for _, data := range datas {
 		select {
 		case ch <- data:
-			time.Sleep(500 * time.Millisecond)
 		case <-ctx.Done():
 			return
 		}
-	}
-}
 
-func humidity(ctx context.Context, ch chan<- int, wg *sync.WaitGroup) {
-	defer wg.Done()
-	defer close(ch)
+		timer := time.NewTimer(time.Second)
 
-	datas := []int{70, 65, 90, 25, 57, 68, 77, 88, 93, 40}
-	for _, data := range datas {
 		select {
-		case ch <- data:
-			time.Sleep(1 * time.Second)
+		case <-timer.C:
 		case <-ctx.Done():
+			timer.Stop()
 			return
 		}
 	}
-}
 
-func airPressure(ctx context.Context, ch chan<- int, wg *sync.WaitGroup) {
-	defer wg.Done()
-	defer close(ch)
-
-	datas := []int{654, 983, 389, 892, 263, 596, 473, 672, 893, 783}
-	for _, data := range datas {
-		select {
-		case ch <- data:
-			time.Sleep(750 * time.Millisecond)
-		case <-ctx.Done():
-			return
-		}
-	}
+	fmt.Printf("%s sensor compeleted\n", name)
 }
